@@ -1,9 +1,9 @@
 #include "SymbolSearchDialog.h"
+#include "ProjectWalk.h"
 #include <QLineEdit>
 #include <QListWidget>
 #include <QVBoxLayout>
-#include <QDir>
-#include <QDirIterator>
+#include <QFileInfo>
 #include <QFile>
 #include <QTextStream>
 #include <QKeyEvent>
@@ -65,39 +65,19 @@ void SymbolSearchDialog::scanSymbols()
     static const QRegularExpression regoPackage("^package\\s+([\\w.]+)");
     static const QRegularExpression regoRule("^(?:default\\s+)?([A-Za-z_]\\w*)(\\s*\\()?");
 
-    QDir root(m_rootPath);
-    QDirIterator it(m_rootPath, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
-                    QDirIterator::Subdirectories);
-
-    while (it.hasNext()) {
-        it.next();
-        QString absolute = it.filePath();
-        QString relative = root.relativeFilePath(absolute);
-        if (relative.startsWith("build/") ||
-            relative.contains("/__pycache__/") || relative.startsWith("__pycache__/"))
-            continue;
-        bool inIgnored = false;
-        for (const QString &ig : m_ignoredAbsolute) {
-            if (absolute == ig || absolute.startsWith(ig + "/")) {
-                inIgnored = true;
-                break;
-            }
-        }
-        if (inIgnored)
-            continue;
-
-        QString suffix = it.fileInfo().suffix();
+    walkProjectFiles(m_rootPath, m_ignoredAbsolute, [&](const QString &absolute, const QString &relative) {
+        QString suffix = QFileInfo(absolute).suffix();
         bool isPython = (suffix == "py");
         bool isCpp = (suffix == "cpp" || suffix == "cxx" || suffix == "cc" ||
                       suffix == "h" || suffix == "hpp" || suffix == "hxx" || suffix == "c");
         bool isShell = (suffix == "sh" || suffix == "bash");
         bool isRego = (suffix == "rego");
         if (!isPython && !isCpp && !isShell && !isRego)
-            continue;
+            return;
 
-        QFile file(it.filePath());
+        QFile file(absolute);
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-            continue;
+            return;
 
         QTextStream in(&file);
         int lineNum = 0;
@@ -108,17 +88,17 @@ void SymbolSearchDialog::scanSymbols()
             if (isPython) {
                 auto m = pyClass.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "class"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "class"});
                     continue;
                 }
                 m = pyFunc.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "function"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "function"});
                     continue;
                 }
                 m = pyAssign.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "constant"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "constant"});
                     continue;
                 }
             }
@@ -127,12 +107,12 @@ void SymbolSearchDialog::scanSymbols()
                 auto m = shFunc.match(line);
                 if (m.hasMatch()) {
                     QString name = m.captured(1).isEmpty() ? m.captured(2) : m.captured(1);
-                    m_allSymbols.append({name, relative, it.filePath(), lineNum, "function"});
+                    m_allSymbols.append({name, relative, absolute, lineNum, "function"});
                     continue;
                 }
                 m = shConst.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "constant"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "constant"});
                     continue;
                 }
             }
@@ -140,13 +120,13 @@ void SymbolSearchDialog::scanSymbols()
             if (isRego) {
                 auto m = regoPackage.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "package"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "package"});
                     continue;
                 }
                 m = regoRule.match(line);
                 if (m.hasMatch() && m.captured(1) != "import" && m.captured(1) != "else") {
                     QString kind = m.hasCaptured(2) ? "function" : "rule";
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, kind});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, kind});
                     continue;
                 }
             }
@@ -154,12 +134,12 @@ void SymbolSearchDialog::scanSymbols()
             if (isCpp) {
                 auto m = cppDefine.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "macro"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "macro"});
                     continue;
                 }
                 m = cppClass.match(line);
                 if (m.hasMatch()) {
-                    m_allSymbols.append({m.captured(1), relative, it.filePath(), lineNum, "class"});
+                    m_allSymbols.append({m.captured(1), relative, absolute, lineNum, "class"});
                     continue;
                 }
                 m = cppFunc.match(line);
@@ -168,12 +148,12 @@ void SymbolSearchDialog::scanSymbols()
                     // Skip keywords that look like functions
                     if (name != "if" && name != "while" && name != "for" &&
                         name != "switch" && name != "return" && name != "catch")
-                        m_allSymbols.append({name, relative, it.filePath(), lineNum, "function"});
+                        m_allSymbols.append({name, relative, absolute, lineNum, "function"});
                     continue;
                 }
             }
         }
-    }
+    });
 }
 
 QVector<SymbolSearchDialog::Match>

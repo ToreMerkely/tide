@@ -1,11 +1,10 @@
 #include "FileSearchDialog.h"
+#include "ProjectWalk.h"
 #include <QLineEdit>
 #include <QListWidget>
 #include <QAbstractItemView>
 #include <QItemSelectionModel>
 #include <QVBoxLayout>
-#include <QDir>
-#include <QDirIterator>
 #include <QKeyEvent>
 #include <QRegularExpression>
 #include <QFileInfo>
@@ -51,39 +50,12 @@ FileSearchDialog::FileSearchDialog(const QString &rootPath,
 
 void FileSearchDialog::populate()
 {
-    QDirIterator it(m_rootPath, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot,
-                    QDirIterator::Subdirectories);
-    QDir root(m_rootPath);
     int seen = 0;
-    while (it.hasNext()) {
-        it.next();
-        QString absolute = it.filePath();
-        QString relative = root.relativeFilePath(absolute);
-        if (relative.startsWith("build/"))
-            continue;
-        QString dirPath = QFileInfo(relative).path();
-        bool inSkippedDir = false;
-        if (!dirPath.isEmpty() && dirPath != ".") {
-            const QStringList parts = dirPath.split('/', Qt::SkipEmptyParts);
-            for (const QString &p : parts) {
-                if (p == "__pycache__") { inSkippedDir = true; break; }
-            }
-        }
-        if (inSkippedDir)
-            continue;
-        bool inIgnored = false;
-        for (const QString &ig : m_ignoredAbsolute) {
-            if (absolute == ig || absolute.startsWith(ig + "/")) {
-                inIgnored = true;
-                break;
-            }
-        }
-        if (inIgnored)
-            continue;
+    walkProjectFiles(m_rootPath, m_ignoredAbsolute, [&](const QString &, const QString &relative) {
         m_allFiles.append(relative);
         if (++seen % 1000 == 0)
             QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    }
+    });
     m_allFiles.sort(Qt::CaseInsensitive);
     m_populated = true;
     onTextChanged(m_input->text());
