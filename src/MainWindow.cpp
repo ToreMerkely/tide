@@ -1898,6 +1898,15 @@ void MainWindow::loadFile(const QString &path, int line)
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return;
 
+    // Text formats never contain a NUL byte; binary formats almost always
+    // have one near the start.
+    if (file.peek(8192).contains('\0')) {
+        statusBar()->showMessage(
+            QString("Cannot display binary file: %1").arg(QFileInfo(path).fileName()),
+            3000);
+        return;
+    }
+
     QTextStream in(&file);
     QString content = in.readAll();
 
