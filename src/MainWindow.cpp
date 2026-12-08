@@ -1814,6 +1814,19 @@ void MainWindow::openPath(const QString &path)
 
 void MainWindow::loadFile(const QString &path, int line)
 {
+    // Video and audio are handed to the system default player. xdg-open with
+    // nulled stdio keeps the player's chatter out of our terminal.
+    if (isMediaFile(QFileInfo(path).suffix())) {
+        QProcess proc;
+        proc.setProgram("xdg-open");
+        proc.setArguments({path});
+        proc.setStandardOutputFile(QProcess::nullDevice());
+        proc.setStandardErrorFile(QProcess::nullDevice());
+        if (!proc.startDetached())
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        return;
+    }
+
     // If already open in some group, switch focus to it
     // If file is open in active group, switch to that tab
     if (int idx = m_activeGroup->indexOfPath(path); idx >= 0) {
@@ -2748,6 +2761,15 @@ bool MainWindow::isImageFile(const QString &suffix)
 bool MainWindow::isPdfFile(const QString &suffix)
 {
     return suffix.compare("pdf", Qt::CaseInsensitive) == 0;
+}
+
+bool MainWindow::isMediaFile(const QString &suffix)
+{
+    static const QSet<QString> suffixes = {
+        "mp4", "mkv", "webm", "mov", "avi", "m4v",
+        "mp3", "wav", "flac", "ogg", "m4a",
+    };
+    return suffixes.contains(suffix.toLower());
 }
 
 void MainWindow::setMarkdownMode(const QString &mode)

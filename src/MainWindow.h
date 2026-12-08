@@ -107,6 +107,7 @@ private:
     static bool isRegoFile(const QString &suffix);
     static bool isImageFile(const QString &suffix);
     static bool isPdfFile(const QString &suffix);
+    static bool isMediaFile(const QString &suffix);
     void ensureGoLsp();
 
     void applyMarkdownMode();
